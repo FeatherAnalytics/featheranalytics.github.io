@@ -19,6 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      # A failed fetch leaves the committed snapshot in place, so an outage at the data
+      # origin never blocks a deploy.
+      - name: Refresh the hero chart from znhstry's published mart
+        continue-on-error: true
+        run: uv run --with duckdb python scripts/refresh-hero-data.py zone-history
       - uses: withastro/action@v6
 
   deploy:
