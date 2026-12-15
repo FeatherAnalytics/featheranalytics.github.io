@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""Refresh the hero and cinemetrics JSON snapshots from the sibling DuckDB databases.
-Run by hand: uv run --with duckdb python scripts/refresh-hero-data.py"""
+"""Refresh the hero and cinemetrics JSON snapshots.
+Run by hand: uv run --with duckdb python scripts/refresh-hero-data.py [zone-history] [cinemetrics]
+No argument refreshes both; the deploy runs zone-history alone."""
 
 import json
+import sys
 from pathlib import Path
 
 import duckdb
 
 SITE_ROOT = Path(__file__).resolve().parent.parent
-ZNHSTRY_DB = SITE_ROOT.parent / "znhstry" / "data" / "znhstry.duckdb"
+ZNHSTRY_GLOBAL_DAILY = "https://data.znhstry.com/marts/fct_global_daily.parquet"
 CINEMETRICS_DB = SITE_ROOT.parent / "cinemetrics" / "data" / "movies.duckdb"
 OUT_DIR = SITE_ROOT / "src" / "data"
 
 
 def refresh_zone_history():
-    con = duckdb.connect(str(ZNHSTRY_DB), read_only=True)
-    rows = con.sql("""
+    rows = duckdb.execute("""
         WITH monthly AS (
             SELECT
                 date_trunc('month', activity_date)::DATE AS month,
@@ -23,15 +24,14 @@ def refresh_zone_history():
                 arg_max(legion_bots, activity_date)::DOUBLE AS legion,
                 arg_max(swarm_bots, activity_date)::DOUBLE AS swarm,
                 arg_max(faceless_bots, activity_date)::DOUBLE AS faceless
-            FROM main.fct_global_daily
+            FROM read_parquet(?)
             WHERE activity_date < date_trunc('month', current_date)::DATE
             GROUP BY 1
         )
         SELECT * FROM monthly
         WHERE events > 0 AND month >= DATE '2012-05-01'
         ORDER BY month
-    """).fetchall()
-    con.close()
+    """, [ZNHSTRY_GLOBAL_DAILY]).fetchall()
 
     data = [
         {
@@ -84,5 +84,6 @@ def refresh_cinemetrics():
 
 if __name__ == "__main__":
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    refresh_zone_history()
-    refresh_cinemetrics()
+    refreshers = {"zone-history": refresh_zone_history, "cinemetrics": refresh_cinemetrics}
+    for name in sys.argv[1:] or refreshers:
+        refreshers[name]()
